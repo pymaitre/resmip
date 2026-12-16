@@ -22,6 +22,14 @@ from resmip.utils import PathLike, format_digit_string
 
 logger = logging.getLogger(__name__)
 
+_SLICE_SPACING_DECIMALS = 8
+"""Decimal places, in mm, kept in the slice spacing derived from slice positions.
+
+The spacing is a difference of Decimal String values and carries floating-point noise, about
+1e-13 mm on the test series. Rounding the spacing restores the intended value and displaces the
+last of 1000 slices by at most 5e-6 mm. Positions are not rounded, as that error is larger.
+"""
+
 
 def get_series_dicom_files(dicom_series_directory_path: PathLike) -> tuple[Path, ...]:
     """Get the list of dicom files of the series to be read.
@@ -54,6 +62,10 @@ def get_spacing_from_dicom_header(
 ) -> tuple[float, float, float]:
     """Read correctly-rounded voxel spacing from the DICOM header.
 
+    The slice spacing is the mean distance between slices along their normal, the cross product
+    of the row and column cosines of ``ImageOrientationPatient``. Differences along patient z are
+    shorter than that distance for oblique slices, and zero for sagittal and coronal ones.
+
     If the series has only one slice, the z spacing is set to 1 mm. PixelSpacing stores the
     row spacing (y) before the column spacing (x), so it is reversed into (x, y).
 
@@ -64,8 +76,15 @@ def get_spacing_from_dicom_header(
     Returns:
         tuple[float, float, float]: (x, y, z) voxel spacing in mm.
     """
+    orientation = np.array(
+        dicom_series_reader.GetMetaData(0, string_tag_for_keyword("ImageOrientationPatient")).split(
+            "\\"
+        ),
+        dtype=float,
+    )
+    slice_normal = np.cross(orientation[:3], orientation[3:])
     xy_spacing = None
-    z_values = []
+    slice_coordinates = []
     for i in range(slices_number):
         row_spacing, column_spacing = (
             float(spacing)
@@ -75,19 +94,21 @@ def get_spacing_from_dicom_header(
         )
         slice_xy_spacing = [column_spacing, row_spacing]
 
-        slice_z = [
-            float(z)
-            for z in dicom_series_reader.GetMetaData(
+        slice_position = np.array(
+            dicom_series_reader.GetMetaData(
                 i, string_tag_for_keyword("ImagePositionPatient")
-            ).split("\\")
-        ][2]
-        z_values.append(float(slice_z))
+            ).split("\\"),
+            dtype=float,
+        )
+        slice_coordinates.append(float(slice_position @ slice_normal))
         if xy_spacing is None:
             xy_spacing = slice_xy_spacing
         assert xy_spacing == slice_xy_spacing, "Nonuniform xy spacing detected"
-    z_values = np.array(z_values).round(decimals=2)
-    if len(z_values) > 1:
-        slice_z_spacing = (z_values.max() - z_values.min()) / (len(z_values) - 1)
+    if slices_number > 1:
+        slice_z_spacing = round(
+            (max(slice_coordinates) - min(slice_coordinates)) / (slices_number - 1),
+            _SLICE_SPACING_DECIMALS,
+        )
     else:
         logger.warning("Only 1 slice detected. Setting z voxel spacing to 1 mm.")
         slice_z_spacing = 1

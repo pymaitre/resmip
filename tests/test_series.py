@@ -19,7 +19,14 @@ from resmip.dicom_utils.constants import (
 )
 from resmip.image.image import Image
 
-from .utils import dicom_ct_path
+from .utils import (
+    FEET_FIRST_ROTATION,
+    SAGITTAL_ROTATION,
+    dicom_ct_path,
+    siemens_mprage_path,
+    sorted_slice_positions,
+    write_rotated_series,
+)
 
 
 def compare_dicom_pixels(image: Image, dicom_path: Path):
@@ -179,6 +186,42 @@ def test_read_spacing_matches_simpleitk_for_non_square_pixels(non_square_pixel_c
     image = Image.read(non_square_pixel_ct_path)
 
     np.testing.assert_allclose(image.spacing, expected_spacing_xyz, atol=1e-6)
+
+
+def test_read_places_last_oblique_slice_at_header_position():
+    """The last slice of an oblique series lies at its ``ImagePositionPatient``.
+
+    Its normal is oblique to patient z, so a spacing measured along z is too short and the
+    error grows with the slice index.
+    """
+    expected_position = sorted_slice_positions(siemens_mprage_path())[-1]
+
+    image = Image.read(siemens_mprage_path())
+
+    last_slice_position = image.TransformIndexToPhysicalPoint((0, 0, image.size[2] - 1))
+    assert last_slice_position == pytest.approx(expected_position, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "rotation",
+    [
+        pytest.param(SAGITTAL_ROTATION, id="sagittal"),
+        pytest.param(FEET_FIRST_ROTATION, id="feet_first"),
+    ],
+)
+def test_read_places_last_rotated_slice_at_header_position(rotation, tmp_path: Path):
+    """The last slice lies at its ``ImagePositionPatient`` whatever the slice normal.
+
+    Patient z is constant across sagittal slices, and decreases along the normal of a
+    feet-first series.
+    """
+    series_path = write_rotated_series(dicom_ct_path(), rotation, tmp_path / "rotated_ct")
+    expected_position = sorted_slice_positions(series_path)[-1]
+
+    image = Image.read(series_path)
+
+    last_slice_position = image.TransformIndexToPhysicalPoint((0, 0, image.size[2] - 1))
+    assert last_slice_position == pytest.approx(expected_position, abs=1e-3)
 
 
 def test_write_preserves_pixel_spacing_of_non_square_pixel_series(

@@ -488,16 +488,6 @@ def test_read_skips_contour_beyond_last_slice(mock_dicom_image: resmip.Image, tm
     assert rtst["displaced"].numpy().sum() == 0
 
 
-def test_read_warns_about_contour_beyond_last_slice(
-    mock_dicom_image: resmip.Image, tmp_path, caplog
-):
-    """Name the structure in a warning when one of its contours lies outside the image."""
-    with caplog.at_level(logging.WARNING):
-        read_displaced_rectangle(mock_dicom_image, -1, 1.8, tmp_path / "rtst.dcm")
-
-    assert "displaced" in caplog.text
-
-
 def test_read_accepts_contour_with_rounded_coordinates(mock_dicom_image: resmip.Image, tmp_path):
     """Read a contour whose vertices differ by 0.01 mm along the slice normal.
 

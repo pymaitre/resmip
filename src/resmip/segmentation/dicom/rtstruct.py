@@ -28,6 +28,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_COPLANARITY_TOLERANCE = 0.05
+"""Largest spread of the vertices of one contour along the slice normal, in slices.
+
+A ``CLOSED_PLANAR`` contour is in one plane, but its coordinates are rounded. A larger
+spread shows a contour that is not parallel to the slices. Such a contour does not fit on one
+slice.
+"""
+
+_SLICE_CENTRE_TOLERANCE = 0.01
+"""Largest distance from a contour to the nearest slice centre without a warning, in slices.
+
+The reader puts each contour on the nearest slice. A larger distance shows that the structure
+was drawn on a different grid.
+"""
+
 
 def _check_if_valid_structure(
     struct_index: int | IS,
@@ -105,24 +120,39 @@ def _convert_single_structure(
             struct_point_sequence[struct_index].ContourSequence[sl].ContourData, dtype=float
         ).reshape(-1, 3)
 
-        contour_vertices = (contour_data - reference_image.origin) / reference_image.spacing
+        contour_vertices = np.array(
+            [
+                reference_image.TransformPhysicalPointToContinuousIndex(point)
+                for point in contour_data.tolist()
+            ]
+        )
 
-        z_index = contour_vertices[0, 2]
-        if np.any(contour_vertices[:, 2] != z_index):
+        z_index = contour_vertices[:, 2].mean()
+        if np.ptp(contour_vertices[:, 2]) > _COPLANARITY_TOLERANCE:
             logger.debug("Error: axial slice index varies in contour. Skipping Contour.")
             logger.debug("Structure:   %s", struct_name)
             logger.debug("Slice index: %d", z_index)
             skip_contour = True
             break
 
+        z_index = int(z_index.round())
         if z_index >= reference_image.size[2] or z_index < 0:
             logger.debug(
-                "Warning: Slice index greater than image size or less than zero. Skipping slice."
+                "Structure %s: the contour on slice %d is outside the reference image. "
+                "It is skipped.",
+                struct_name,
+                z_index,
             )
-            logger.debug("Structure:   %s", struct_name)
-            logger.debug("Slice index: %d", z_index)
             continue
-        z_index = int(z_index.round())
+        slice_distance = abs(contour_vertices[:, 2].mean() - z_index)
+        if slice_distance > _SLICE_CENTRE_TOLERANCE:
+            logger.warning(
+                "Structure %s: a contour is %.2f slices from the centre of slice %d. "
+                "It is put on that slice.",
+                struct_name,
+                slice_distance,
+                z_index,
+            )
 
         filled_indices_x, filled_indices_y = polygon(
             contour_vertices[:, 0], contour_vertices[:, 1], shape=image_blank.shape[1:]

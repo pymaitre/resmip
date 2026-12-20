@@ -8,14 +8,12 @@ from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import matplotlib
-import numpy as np
 import pydicom
 import SimpleITK as sitk
 from pydicom.dataset import Dataset
-from pydicom.valuerep import IS
-from skimage.draw import polygon
 
-from resmip.dicom_utils.rt_utils_wrapper import RTStruct
+from resmip.segmentation.dicom.rt_utils_wrapper import RTStruct
+from resmip.segmentation.dicom.rtstruct import _convert_single_structure
 from resmip.utils import PathLike
 
 logger = logging.getLogger(__name__)
@@ -31,49 +29,15 @@ class DicomStructure:
     """Structure mask as SimpleITK Image."""
 
 
-def check_if_valid_structure(
-    struct_index: int | IS,
-    struct_point_sequence: dict[str, Dataset],
-) -> bool:
-    """Check if the structure point sequence is valid.
-
-    If the structure is invalid, print more information and return false.
-
-    Args:
-        struct_index (int | IS): ROI Number of the RT Structure.
-        struct_point_sequence (Dict[str, Dataset]): dictionary containing
-            the sequence of points of the RT Structure.
-
-                - key: string representing ROI Number
-                - value: Dataset containing RT Structure data (including slice polygons)
-
-    Returns:
-        bool: true if the structure point sequence is valid.
-    """
-    if struct_index not in struct_point_sequence:
-        logger.debug("No ROIContourSequence found for this structure, skipping.")
-        return False
-    if not hasattr(struct_point_sequence[struct_index], "ContourSequence"):
-        logger.debug("No ContourSequence found for this structure, skipping.")
-        return False
-    if len(struct_point_sequence[struct_index].ContourSequence) == 0:
-        logger.debug("Contour sequence empty for this structure, skipping.")
-        return False
-    if (
-        not struct_point_sequence[struct_index].ContourSequence[0].ContourGeometricType
-        == "CLOSED_PLANAR"
-    ):
-        logger.debug("This is not a closed planar structure, skipping.")
-        return False
-    return True
-
-
 def convert_single_structure(
     reference_image: sitk.Image,
     struct_point_sequence: dict[str, Dataset],
     struct_ds: Dataset,
 ) -> DicomStructure:
     """Convert a DICOM RT Structure to NIFTI.
+
+    The reader of ``Segmentation`` does the conversion. This function keeps the name format of
+    ``RTStructure``: it replaces each sequence of whitespace with ``_``.
 
     Args:
         reference_image (sitk.Image): 3D image associated with the structure.
@@ -89,54 +53,10 @@ def convert_single_structure(
         DicomStructure: object containing structure name and structure image.
         If the contour is not valid, return an empy DicomStructure(None, None)
     """
-    image_blank = np.zeros(reference_image.GetSize()[::-1], dtype=np.uint8)
-
-    struct_name = "_".join(struct_ds.ROIName.split())
-    struct_index = struct_ds.ROINumber
-    # logger.debug("Converting structure %s with name: %s", struct_index, struct_name)
-
-    is_valid_structure = check_if_valid_structure(struct_index, struct_point_sequence)
-    if is_valid_structure is False:
+    annotation = _convert_single_structure(reference_image, struct_point_sequence, struct_ds)
+    if annotation.name is None:
         return DicomStructure(None, None)
-
-    # Track in case something goes wrong in here we will skip the contour
-    skip_contour = False
-    for sl, _ in enumerate(struct_point_sequence[struct_index].ContourSequence):
-        contour_data = np.array(
-            struct_point_sequence[struct_index].ContourSequence[sl].ContourData, dtype=float
-        ).reshape(-1, 3)
-
-        contour_vertices = (
-            contour_data - reference_image.GetOrigin()
-        ) / reference_image.GetSpacing()
-
-        z_index = contour_vertices[0, 2]
-        if np.any(contour_vertices[:, 2] != z_index):
-            logger.debug("Error: axial slice index varies in contour. Skipping Contour.")
-            logger.debug("Structure:   %s", struct_name)
-            logger.debug("Slice index: %d", z_index)
-            skip_contour = True
-            break
-
-        if z_index >= reference_image.GetSize()[2] or z_index < 0:
-            logger.debug(
-                "Warning: Slice index greater than image size or less than zero. Skipping slice."
-            )
-            logger.debug("Structure:   %s", struct_name)
-            logger.debug("Slice index: %d", z_index)
-            continue
-        z_index = int(z_index.round())
-
-        filled_indices_x, filled_indices_y = polygon(
-            contour_vertices[:, 0], contour_vertices[:, 1], shape=image_blank.shape[1:]
-        )
-        image_blank[z_index, filled_indices_y, filled_indices_x] = 1
-
-    if not skip_contour:
-        struct_image = sitk.GetImageFromArray(1 * (image_blank > 0))
-        struct_image.CopyInformation(reference_image)
-        return DicomStructure(struct_name, struct_image)
-    return DicomStructure(None, None)
+    return DicomStructure("_".join(struct_ds.ROIName.split()), annotation.image)
 
 
 def read(  # pylint: disable=too-many-locals

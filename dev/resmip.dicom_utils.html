@@ -274,38 +274,11 @@ not share its items with the reference.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="resmip.dicom_utils.rtst.check_if_valid_structure">
-<span class="sig-prename descclassname"><span class="pre">resmip.dicom_utils.rtst.</span></span><span class="sig-name descname"><span class="pre">check_if_valid_structure</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">struct_index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">IS</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">struct_point_sequence</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Dataset</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="headerlink" href="#resmip.dicom_utils.rtst.check_if_valid_structure" title="Link to this definition"></a></dt>
-<dd><p>Check if the structure point sequence is valid.</p>
-<p>If the structure is invalid, print more information and return false.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>struct_index</strong> (<em>int</em><em> | </em><em>IS</em>) – ROI Number of the RT Structure.</p></li>
-<li><p><strong>struct_point_sequence</strong> (<em>Dict</em><em>[</em><em>str</em><em>, </em><em>Dataset</em><em>]</em>) – <p>dictionary containing
-the sequence of points of the RT Structure.</p>
-<blockquote>
-<div><ul>
-<li><p>key: string representing ROI Number</p></li>
-<li><p>value: Dataset containing RT Structure data (including slice polygons)</p></li>
-</ul>
-</div></blockquote>
-</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>true if the structure point sequence is valid.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>bool</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py function">
 <dt class="sig sig-object py" id="resmip.dicom_utils.rtst.convert_single_structure">
 <span class="sig-prename descclassname"><span class="pre">resmip.dicom_utils.rtst.</span></span><span class="sig-name descname"><span class="pre">convert_single_structure</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reference_image</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Image</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">struct_point_sequence</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Dataset</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">struct_ds</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dataset</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#resmip.dicom_utils.rtst.DicomStructure" title="resmip.dicom_utils.rtst.DicomStructure"><span class="pre">DicomStructure</span></a></span></span><a class="headerlink" href="#resmip.dicom_utils.rtst.convert_single_structure" title="Link to this definition"></a></dt>
 <dd><p>Convert a DICOM RT Structure to NIFTI.</p>
+<p>The reader of <code class="docutils literal notranslate"><span class="pre">Segmentation</span></code> does the conversion. This function keeps the name format of
+<code class="docutils literal notranslate"><span class="pre">RTStructure</span></code>: it replaces each sequence of whitespace with <code class="docutils literal notranslate"><span class="pre">_</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">

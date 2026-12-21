@@ -11,10 +11,19 @@ import resmip
 from resmip.rt_structure.rt_structure import RTStructure, RTStructureSet
 
 from .utils import (
+    PRONE_ROTATION,
+    RECTANGLE_CORNERS,
+    RECTANGLE_SLICE_INDEX,
     dicom_ct_path,
     dicom_rtst_path,
     dicom_rtst_path_with_hole,
     ibsi_rtst_path,
+    patient_from_pixel_coordinates,
+    pixel_from_patient_coordinates,
+    rectangle_mask,
+    sorted_slice_headers,
+    write_contour_rtstruct,
+    write_rotated_series,
 )
 
 TEST_RTST_SIZE = (204, 201, 60)
@@ -513,3 +522,44 @@ def test_read_raises_when_modality_is_not_rtstruct():
     """An RT Structure cannot be read as any modality other than RTSTRUCT."""
     with pytest.raises(ValueError, match="CT"):
         RTStructure.read(ibsi_rtst_path(), modality="CT")
+
+
+def test_read_places_contour_at_header_position_on_prone_series(tmp_path):
+    """Read a contour of a prone series into the voxels it encloses."""
+    series_path = write_rotated_series(dicom_ct_path(), PRONE_ROTATION, tmp_path / "series")
+    headers = sorted_slice_headers(series_path)
+    contour = patient_from_pixel_coordinates(headers[RECTANGLE_SLICE_INDEX], RECTANGLE_CORNERS)
+    rtst_path = write_contour_rtstruct(contour, "rectangle", tmp_path / "rtst.dcm")
+
+    structure = RTStructure.read(
+        rtst_path, structure_name="rectangle", reference_image=resmip.Image.read(series_path)
+    )
+
+    np.testing.assert_array_equal(structure.numpy(), rectangle_mask(len(headers), headers[0]))
+
+
+def test_write_places_contour_at_header_position_on_prone_series(tmp_path):
+    """Write a contour that outlines the mask on its slice of a prone series."""
+    series_path = write_rotated_series(dicom_ct_path(), PRONE_ROTATION, tmp_path / "series")
+    headers = sorted_slice_headers(series_path)
+    image = resmip.Image.read(series_path)
+    structure = RTStructure.from_array(
+        rectangle_mask(len(headers), headers[0]),
+        spacing=image.spacing,
+        origin=image.origin,
+        direction=image.direction,
+        name="rectangle",
+    )
+
+    structure.write(tmp_path / "rtst.dcm", reference_image_path=series_path)
+
+    (contour_item,) = pydicom.dcmread(tmp_path / "rtst.dcm").ROIContourSequence[0].ContourSequence
+    coordinates = pixel_from_patient_coordinates(
+        headers[RECTANGLE_SLICE_INDEX],
+        np.array(contour_item.ContourData, dtype=float).reshape(-1, 3),
+    )
+    np.testing.assert_allclose(
+        [coordinates.min(axis=0), coordinates.max(axis=0)],
+        [[*RECTANGLE_CORNERS.min(axis=0), 0], [*RECTANGLE_CORNERS.max(axis=0), 0]],
+        atol=1e-3,
+    )

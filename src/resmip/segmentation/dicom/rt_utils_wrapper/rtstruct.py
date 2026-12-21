@@ -9,6 +9,8 @@ import numpy as np
 import pydicom
 import SimpleITK as sitk
 
+from resmip.dicom_utils.utils import _image_orientation_from_direction
+
 from ..utils import _copy_patient_and_study_information
 from .constants import ROIGenerationAlgorithm
 from .ds_helper import (
@@ -23,6 +25,14 @@ from .image_helper import load_sorted_image_series
 from .roidata import ROIData
 
 logger = logging.getLogger(__name__)
+
+_SLICE_POSITION_TOLERANCE = 0.1
+"""Maximum distance between a series slice and the mask slice with the same index, in voxels.
+
+The writer puts each contour on a mask slice. The contour refers to the series slice with the
+same index. If the distance between these two slices is more than this value, the contour is
+not on its image. Header coordinates are rounded.
+"""
 
 
 def create_rtstruct_dataset(series_data: list[pydicom.Dataset], **kwargs) -> pydicom.FileDataset:
@@ -78,50 +88,54 @@ class RTStruct:
 
     def validate_mask(self, mask: sitk.Image) -> None:
         """Check if the mask has correct origin, spacing and orientation."""
+        if mask.GetDepth() != len(self.series_data):
+            raise ValueError(
+                f"The mask has {mask.GetDepth()} slices. "
+                f"The reference series has {len(self.series_data)} slices."
+            )
         reference_spacing = None
-        reference_origin = None
         reference_direction = None
-        z_values = []
         for dicom_slice in self.series_data:
             slice_positioning = get_slice_positioning(dicom_slice)
             if reference_spacing is None:
                 reference_spacing = slice_positioning["spacing"]
-            if reference_origin is None:
-                reference_origin = slice_positioning["origin"]
             if reference_direction is None:
                 reference_direction = slice_positioning["direction"]
-            z_values.append(slice_positioning["origin"][2])
-            reference_origin[2] = min(reference_origin[2], slice_positioning["origin"][2])
             assert (
                 reference_spacing == slice_positioning["spacing"]
             ), "Nonuniform xy/slice spacing in the referenced series."
             assert (
-                reference_origin[:2] == slice_positioning["origin"][:2]
-            ), "Nonuniform image origin in the referenced series."
-            assert (
                 reference_direction == slice_positioning["direction"]
             ), "Nonuniform image direction in the referenced series."
-        z_values = np.array(z_values).round(decimals=2)
-        if len(z_values) > 1:
-            z_spacing = (z_values.max() - z_values.min()) / (len(z_values) - 1)
-        else:
-            z_spacing = 1
 
-        reference_spacing = (reference_spacing[:2]) + (z_spacing,)
-
-        if not np.allclose(mask.GetSpacing(), reference_spacing):
+        if not np.allclose(mask.GetSpacing()[:2], reference_spacing[:2]):
             raise ValueError(
                 f"The mask spacing ({mask.GetSpacing()}) is different "
                 f"than the reference series spacing ({reference_spacing})."
             )
-        if not np.allclose(mask.GetOrigin(), reference_origin):
+        first_voxel_indices = np.array(
+            [
+                mask.TransformPhysicalPointToContinuousIndex(
+                    np.array(dicom_slice.ImagePositionPatient, dtype=float).tolist()
+                )
+                for dicom_slice in self.series_data
+            ]
+        )
+        expected_indices = np.zeros_like(first_voxel_indices)
+        expected_indices[:, 2] = np.arange(len(self.series_data))
+        largest_distance = np.abs(first_voxel_indices - expected_indices).max()
+        if largest_distance > _SLICE_POSITION_TOLERANCE:
             raise ValueError(
-                f"The mask origin ({mask.GetOrigin()}) is different "
-                f"than the reference series origin ({reference_origin})."
+                f"A slice of the reference series is {largest_distance:.3g} voxels from the "
+                f"mask slice with the same index. The tolerance is {_SLICE_POSITION_TOLERANCE}. "
+                "The series can have a missing slice or a gantry tilt."
             )
-        if not np.allclose(mask.GetDirection()[:-3], reference_direction):
+        if not np.allclose(
+            _image_orientation_from_direction(mask.GetDirection()), reference_direction
+        ):
             raise ValueError(
-                f"The mask direction ({mask.GetDirection()[:-3]}) is different "
+                f"The mask direction ({_image_orientation_from_direction(mask.GetDirection())}) "
+                "is different "
                 f"than the reference series direction ({reference_direction})."
             )
 

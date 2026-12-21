@@ -92,8 +92,11 @@ class ROIData:
             dicom_contour_points = np.concatenate(
                 (contour_points, np.ones((contour_points.shape[0], 1)) * i), axis=1
             ).astype(float)
-            dicom_contour_points = (
-                (dicom_contour_points * self.mask.GetSpacing()) + self.mask.GetOrigin()
+            dicom_contour_points = np.array(
+                [
+                    self.mask.TransformContinuousIndexToPhysicalPoint(point)
+                    for point in dicom_contour_points.tolist()
+                ]
             ).ravel()
             dicom_contour = create_contour(series_data[i], dicom_contour_points)
             contour_sequence.append(dicom_contour)
